@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Station Météo Connectée</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, sans-serif;
+      margin: 0;
+      padding: 0;
+      background: linear-gradient(to right, #e0eafc, #cfdef3);
+      color: #333;
+    }
+
+    header {
+      text-align: center;
+      padding: 2rem;
+      background-color: #ffffffcc;
+      backdrop-filter: blur(5px);
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 2rem;
+      color: #2c3e50;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+    }
+
+    .card-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      justify-content: space-between;
+      margin-bottom: 2rem;
+    }
+
+    .card {
+      flex: 1 1 calc(50% - 1rem);
+      background: #ffffffcc;
+      padding: 1.5rem;
+      border-radius: 12px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+      backdrop-filter: blur(4px);
+      min-width: 200px;
+    }
+
+    .card h2 {
+      font-size: 1.2rem;
+      margin-bottom: 0.5rem;
+      color: #555;
+    }
+
+    .card span {
+      font-size: 1.6rem;
+      font-weight: bold;
+      color: #111;
+    }
+
+    .graph-control {
+      margin: 2rem 0 1rem;
+      text-align: center;
+    }
+
+    select {
+      padding: 0.4rem 0.6rem;
+      font-size: 1rem;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+    }
+
+    .chart-container {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 3 / 1;
+      background: white;
+      border-radius: 8px;
+      padding: 1rem;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+      margin-bottom: 2rem;
+    }
+
+    canvas {
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    @media (max-width: 768px) {
+      .card { flex: 1 1 100%; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>🌤️ Station Météo Connectée</h1>
+  </header>
+
+  <div class="container">
+    <div class="card-grid">
+      <div class="card">
+        <h2>🌡️ Température</h2>
+        <span id="temperature">--</span> °C
+      </div>
+      <div class="card">
+        <h2>💧 Humidité</h2>
+        <span id="humidity">--</span> %
+      </div>
+      <div class="card">
+        <h2>📈 Pression</h2>
+        <span id="pressure">--</span> hPa
+      </div>
+      <div class="card">
+        <h2>🕒 Dernière mesure</h2>
+        <span id="timestamp">--</span>
+      </div>
+    </div>
+
+    <!-- Température -->
+    <div class="graph-control">
+      <label>Température — Échelle :
+        <select id="tempRange">
+          <option value="90">15 min</option>
+          <option value="360" selected>1 heure</option>
+          <option value="2160">6 heures</option>
+          <option value="8640">1 jour</option>
+          <option value="60480">1 semaine</option>
+        </select>
+      </label>
+    </div>
+    <div class="chart-container">
+      <canvas id="tempChart"></canvas>
+    </div>
+
+    <!-- Humidité -->
+    <div class="graph-control">
+      <label>Humidité — Échelle :
+        <select id="humRange">
+          <option value="90">15 min</option>
+          <option value="360" selected>1 heure</option>
+          <option value="2160">6 heures</option>
+          <option value="8640">1 jour</option>
+          <option value="60480">1 semaine</option>
+        </select>
+      </label>
+    </div>
+    <div class="chart-container">
+      <canvas id="humChart"></canvas>
+    </div>
+
+    <!-- Pression -->
+    <div class="graph-control">
+      <label>Pression — Échelle :
+        <select id="presRange">
+          <option value="90">15 min</option>
+          <option value="360" selected>1 heure</option>
+          <option value="2160">6 heures</option>
+          <option value="8640">1 jour</option>
+          <option value="60480">1 semaine</option>
+        </select>
+      </label>
+    </div>
+    <div class="chart-container">
+      <canvas id="presChart"></canvas>
+    </div>
+  </div>
+
+  <script>
+    const chartTempRef = { chart: null };
+    const chartHumRef = { chart: null };
+    const chartPresRef = { chart: null };
+
+    async function fetchLatest() {
+      try {
+        const res = await fetch("http://127.0.0.1:5000/latest");
+        const data = await res.json();
+        document.getElementById("temperature").textContent = data.temperature;
+        document.getElementById("humidity").textContent = data.humidity;
+        document.getElementById("pressure").textContent = data.pressure;
+        document.getElementById("timestamp").textContent = data.timestamp;
+      } catch (e) {
+        console.error("Erreur latest :", e);
+      }
+    }
+
+    async function fetchHistory(chartRef, canvasId, metric, lines) {
+      try {
+        const res = await fetch(`http://127.0.0.1:5000/history/${lines}`);
+        const data = await res.json();
+        const ctx = document.getElementById(canvasId).getContext("2d");
+
+        if (chartRef.chart) chartRef.chart.destroy();
+
+        chartRef.chart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: data.timestamps,
+            datasets: [{
+              label: metric.label,
+              data: data[metric.key],
+              borderColor: metric.color,
+              backgroundColor: metric.bg,
+              borderWidth: 2,
+              fill: true,
+              pointRadius: 2
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+              mode: 'index',
+              intersect: false
+            },
+            plugins: {
+              tooltip: {
+                enabled: true,
+                mode: 'index',
+                intersect: false
+              }
+            },
+            scales: {
+              x: {
+                ticks: {
+                  autoSkip: true,
+                  maxTicksLimit: 10
+                }
+              }
+            }
+          }
+        });
+      } catch (e) {
+        console.error(`Erreur pour ${metric.key} :`, e);
+      }
+    }
+
+    function updateAllCharts() {
+      fetchLatest();
+
+      fetchHistory(chartTempRef, "tempChart", {
+        key: "temperature",
+        label: "Température (°C)",
+        color: "red",
+        bg: "rgba(255, 99, 132, 0.1)"
+      }, document.getElementById("tempRange").value);
+
+      fetchHistory(chartHumRef, "humChart", {
+        key: "humidity",
+        label: "Humidité (%)",
+        color: "blue",
+        bg: "rgba(54, 162, 235, 0.1)"
+      }, document.getElementById("humRange").value);
+
+      fetchHistory(chartPresRef, "presChart", {
+        key: "pressure",
+        label: "Pression (hPa)",
+        color: "green",
+        bg: "rgba(75, 192, 192, 0.1)"
+      }, document.getElementById("presRange").value);
+    }
+
+    updateAllCharts();
+    setInterval(updateAllCharts, 10000);
+
+    document.getElementById("tempRange").addEventListener("change", updateAllCharts);
+    document.getElementById("humRange").addEventListener("change", updateAllCharts);
+    document.getElementById("presRange").addEventListener("change", updateAllCharts);
+  </script>
+</body>
+</html>
